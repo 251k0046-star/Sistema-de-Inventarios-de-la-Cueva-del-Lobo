@@ -1,0 +1,6 @@
+{
+  "name": "Cueva del Lobo — Sistema de Inventarios IO",
+  "description": "Sistema web de gestión de inventarios y modelos de Investigación de Operaciones (EOQ, Punto de Reorden, Stock de Seguridad y Clasificación ABC) con base de datos en tiempo real para la mini tienda Cueva del Lobo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

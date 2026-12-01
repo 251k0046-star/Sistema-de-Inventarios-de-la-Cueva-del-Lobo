@@ -1,0 +1,237 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitives & Identity Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isStoreOwner(storeId) {
+      return exists(/databases/$(database)/documents/stores/$(storeId)) &&
+        get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
+    }
+
+    // 3. Validation Blueprints (Synchronized with firebase-blueprint.json)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStore(data) {
+      return data.keys().hasAll([
+          'name', 'ownerId', 'defaultOrderCost', 'defaultServiceLevelZ',
+          'workingDaysPerYear', 'currencySymbol', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'ownerId', 'defaultOrderCost', 'defaultServiceLevelZ',
+          'workingDaysPerYear', 'currencySymbol', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.defaultOrderCost is number && data.defaultOrderCost >= 0 && data.defaultOrderCost <= 1000000 &&
+        data.defaultServiceLevelZ is number && data.defaultServiceLevelZ >= 0 && data.defaultServiceLevelZ <= 5 &&
+        data.workingDaysPerYear is number && data.workingDaysPerYear >= 1 && data.workingDaysPerYear <= 366 &&
+        data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 6 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(cat) {
+      return cat is string && cat in ['Abarrotes', 'Bebidas', 'Lácteos', 'Botanas', 'Higiene', 'Panadería'];
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'sku', 'name', 'category', 'unit', 'supplier', 'unitCost', 'salePrice',
+          'currentStock', 'annualDemand', 'orderCost', 'holdingCost',
+          'leadTimeDays', 'demandStdDevDaily', 'serviceLevelZ', 'ownerId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sku', 'name', 'category', 'unit', 'supplier', 'unitCost', 'salePrice',
+          'currentStock', 'annualDemand', 'orderCost', 'holdingCost',
+          'leadTimeDays', 'demandStdDevDaily', 'serviceLevelZ', 'shortageCost',
+          'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.sku is string && data.sku.size() >= 2 && data.sku.size() <= 32 && data.sku.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        isValidCategory(data.category) &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+        data.supplier is string && data.supplier.size() >= 1 && data.supplier.size() <= 80 &&
+        data.unitCost is number && data.unitCost > 0 && data.unitCost <= 1000000 &&
+        data.salePrice is number && data.salePrice >= 0 && data.salePrice <= 1000000 &&
+        data.currentStock is number && data.currentStock >= 0 && data.currentStock <= 10000000 &&
+        data.annualDemand is number && data.annualDemand >= 0 && data.annualDemand <= 100000000 &&
+        data.orderCost is number && data.orderCost >= 0 && data.orderCost <= 1000000 &&
+        data.holdingCost is number && data.holdingCost > 0 && data.holdingCost <= 1000000 &&
+        data.leadTimeDays is number && data.leadTimeDays >= 0 && data.leadTimeDays <= 365 &&
+        data.demandStdDevDaily is number && data.demandStdDevDaily >= 0 && data.demandStdDevDaily <= 100000 &&
+        data.serviceLevelZ is number && data.serviceLevelZ >= 0 && data.serviceLevelZ <= 5 &&
+        (!('shortageCost' in data) || (data.shortageCost is number && data.shortageCost >= 0 && data.shortageCost <= 1000000)) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMovement(data) {
+      return data.keys().hasAll([
+          'productId', 'productName', 'sku', 'type', 'quantity',
+          'previousStock', 'newStock', 'unitCostAtTime', 'reason',
+          'ownerId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'productName', 'sku', 'type', 'quantity',
+          'previousStock', 'newStock', 'unitCostAtTime', 'reason',
+          'ownerId', 'createdAt'
+        ]) &&
+        isValidId(data.productId) &&
+        data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 120 &&
+        data.sku is string && data.sku.size() >= 2 && data.sku.size() <= 32 && data.sku.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.type is string && data.type in ['entrada', 'salida', 'ajuste'] &&
+        data.quantity is number && data.quantity >= 0 && data.quantity <= 10000000 &&
+        data.previousStock is number && data.previousStock >= 0 && data.previousStock <= 10000000 &&
+        data.newStock is number && data.newStock >= 0 && data.newStock <= 10000000 &&
+        data.unitCostAtTime is number && data.unitCostAtTime >= 0 && data.unitCostAtTime <= 1000000 &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 200 &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /stores/{storeId} {
+      allow get: if isSignedIn() && isValidId(storeId) && (
+        storeId == request.auth.uid ||
+        (resource != null && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(storeId) &&
+        isValidStore(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(storeId) &&
+        isValidStore(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'defaultOrderCost', 'defaultServiceLevelZ',
+          'workingDaysPerYear', 'currencySymbol', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /products/{productId} {
+        allow get: if isSignedIn() &&
+          isValidId(storeId) &&
+          isValidId(productId) &&
+          resource != null &&
+          existing().ownerId == request.auth.uid &&
+          isStoreOwner(storeId);
+        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(storeId) &&
+          isValidId(productId) &&
+          isValidProduct(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isStoreOwner(storeId);
+        allow update: if isVerifiedUser() &&
+          isValidId(storeId) &&
+          isValidId(productId) &&
+          isValidProduct(incoming()) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isStoreOwner(storeId) && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'sku', 'name', 'category', 'unit', 'supplier', 'unitCost', 'salePrice',
+              'currentStock', 'annualDemand', 'orderCost', 'holdingCost',
+              'leadTimeDays', 'demandStdDevDaily', 'serviceLevelZ', 'shortageCost', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['currentStock', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser() &&
+          isValidId(storeId) &&
+          isValidId(productId) &&
+          existing().ownerId == request.auth.uid &&
+          isStoreOwner(storeId);
+      }
+
+      match /movements/{movementId} {
+        allow get: if isSignedIn() &&
+          isValidId(storeId) &&
+          isValidId(movementId) &&
+          resource != null &&
+          existing().ownerId == request.auth.uid &&
+          isStoreOwner(storeId);
+        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(storeId) &&
+          isValidId(movementId) &&
+          isValidMovement(incoming()) &&
+          incoming().createdAt == request.time &&
+          isStoreOwner(storeId) &&
+          exists(/databases/$(database)/documents/stores/$(storeId)/products/$(incoming().productId)) &&
+          getAfter(/databases/$(database)/documents/stores/$(storeId)/products/$(incoming().productId)).data.currentStock == incoming().newStock;
+        allow update, delete: if false;
+      }
+    }
+  }
+}
